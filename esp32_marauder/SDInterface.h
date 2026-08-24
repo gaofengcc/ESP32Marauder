@@ -10,7 +10,6 @@
   #include "FS.h"
 #endif
 #include "SD.h"
-#include "SPIFFS.h"
 #ifdef HAS_C5_SD
   #include "SPI.h"
 #endif
@@ -69,7 +68,6 @@ class SDInterface {
     void runUpdate(String file_name = "");
     void performUpdate(Stream &updateSource, size_t updateSize);
     bool removeFile(String file_path);
-    bool migrateSPIFFS(uint8_t operation, size_t& files, size_t& bytes, uint8_t& error);
 };
 
 #endif

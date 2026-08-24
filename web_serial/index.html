@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ESP32 Marauder · WiFi 管理帧分析</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1>ESP32 Marauder</h1>
+        <p class="tag">WiFi 管理帧抓包分析</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="mode-switch" role="radiogroup" aria-label="工作模式">
+        <label class="mode-opt">
+          <input type="radio" name="appMode" id="modeCapture" value="capture" checked />
+          抓包监听
+        </label>
+        <label class="mode-opt">
+          <input type="radio" name="appMode" id="modeNetwork" value="network" />
+          入网探测
+        </label>
+      </div>
+      <span id="serialSupport" class="pill">检测中...</span>
+      <span id="connStatus" class="pill" data-state="off">未连接</span>
+      <button type="button" id="btnConnect" class="btn primary">选择串口</button>
+      <button type="button" id="btnDisconnect" class="btn" disabled>断开</button>
+    </div>
+  </header>
+
+  <div id="portModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="portModalTitle">
+    <div class="modal-card">
+      <h2 id="portModalTitle">选择串口</h2>
+      <p class="modal-hint">请选择 ESP32 Marauder 对应的 COM / 串口设备</p>
+      <div id="portList" class="port-list"></div>
+      <div class="row gap modal-actions">
+        <button type="button" id="btnPortCancel" class="btn">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="layout">
+    <section class="panel controls capture-only">
+      <h2>抓包控制</h2>
+      <div class="storage-row">
+        <label class="storage-label">
+          全量抓包存储目录
+          <span id="storagePath" class="path-text">未设置</span>
+        </label>
+        <button type="button" id="btnChooseDir" class="btn">选择目录</button>
+      </div>
+      <p id="captureFileHint" class="path-text muted">当前文件: 尚未开始抓包</p>
+      <div class="grid grid-4">
+        <label>
+          监听信道 (1-13, 可留空)
+          <input id="inputChannel" type="number" min="1" max="13" placeholder="例如 6" />
+        </label>
+        <div class="filter-field">
+          <label class="filter-enable">
+            <input type="checkbox" id="chkMacSrc" />
+            启用源 MAC 过滤
+          </label>
+          <input id="inputMacSrc" type="text" placeholder="addr2 发送方" spellcheck="false" />
+        </div>
+        <div class="filter-field">
+          <label class="filter-enable">
+            <input type="checkbox" id="chkMacDst" />
+            启用目的 MAC 过滤
+          </label>
+          <input id="inputMacDst" type="text" placeholder="addr1 接收方" spellcheck="false" />
+        </div>
+        <div class="filter-field">
+          <label class="filter-enable">
+            <input type="checkbox" id="chkSsid" />
+            启用 SSID 过滤
+          </label>
+          <input id="inputSsid" type="text" placeholder="只影响列表显示" spellcheck="false" />
+        </div>
+      </div>
+      <p id="filterHint" class="filter-hint">全量实时写入磁盘 · 列表从文件读取 · 勾选并填写后过滤才生效</p>
+      <div class="row">
+        <label class="check">
+          <input type="checkbox" id="chkReconnect" />
+          重连诊断预设 (聚焦探测/认证/关联/解除认证)
+        </label>
+      </div>
+      <div class="row gap">
+        <button type="button" id="btnStart" class="btn primary" disabled>开始抓包</button>
+        <button type="button" id="btnStop" class="btn danger" disabled>停止监听</button>
+        <button type="button" id="btnClear" class="btn">结束会话</button>
+        <button type="button" id="btnDownloadFiltered" class="btn" title="仅导出当前过滤命中的帧">
+          导出过滤 PCAP
+        </button>
+      </div>
+      <p class="hint">
+        开始前须设置<strong>存储目录</strong>; 全量数据实时写入磁盘文件 (文件名含串口名与开始时间).
+        MAC/SSID/类型过滤只改列表显示, 不丢磁盘数据.
+        「导出过滤 PCAP」按当前过滤从文件生成子集; 全量请直接用存储目录中的 <code>.pcap</code>, 用 <strong>Wireshark</strong> 打开.
+        「结束会话」仅断开当前文件引用, <strong>不删除</strong>磁盘文件.
+      </p>
+    </section>
+
+    <section class="panel network-only hidden" id="networkPanel">
+      <h2>入网探测</h2>
+      <p class="hint network-hint">
+        与抓包监听互斥. 流程: 扫描 AP → 选择 AP 并输入密码 → 连接 → Ping/ARP/端口扫描.
+        全端口扫描需先 Ping 或 ARP 以填充 IP 列表.
+      </p>
+      <div class="grid grid-4">
+        <label>
+          AP 扫描时长 (秒)
+          <input id="inputScanSec" type="number" min="5" max="120" value="20" />
+        </label>
+        <label>
+          选择 AP
+          <select id="selectAp">
+            <option value="">请先扫描 AP</option>
+          </select>
+        </label>
+        <label>
+          WiFi 密码
+          <input id="inputWifiPassword" type="password" autocomplete="off" spellcheck="false" />
+        </label>
+        <label>
+          选择 IP (端口扫描)
+          <select id="selectIp">
+            <option value="">请先 Ping/ARP</option>
+          </select>
+        </label>
+      </div>
+      <div class="row gap">
+        <button type="button" id="btnScanAp" class="btn" disabled>扫描周边 AP</button>
+        <button type="button" id="btnJoinWifi" class="btn primary" disabled>连接 WiFi</button>
+        <button type="button" id="btnDisconnectWifi" class="btn danger" disabled>断开 WiFi</button>
+      </div>
+      <div id="networkStatus" class="verdict network-status">未连接</div>
+      <div id="networkInfo" class="stat-bar network-info">IP / Gateway / Netmask / MAC</div>
+      <div class="row gap">
+        <button type="button" id="btnPingScan" class="btn" disabled>Ping 扫描</button>
+        <button type="button" id="btnArpScan" class="btn" disabled>ARP 扫描</button>
+        <button type="button" id="btnStopProbe" class="btn danger" disabled>停止扫描</button>
+        <button type="button" id="btnPortScanAll" class="btn" disabled>全端口扫描</button>
+      </div>
+      <div class="row gap service-row">
+        <span class="service-label">服务扫描:</span>
+        <button type="button" class="btn btn-svc" data-svc="ssh" disabled>SSH</button>
+        <button type="button" class="btn btn-svc" data-svc="telnet" disabled>Telnet</button>
+        <button type="button" class="btn btn-svc" data-svc="dns" disabled>DNS</button>
+        <button type="button" class="btn btn-svc" data-svc="http" disabled>HTTP</button>
+        <button type="button" class="btn btn-svc" data-svc="https" disabled>HTTPS</button>
+        <button type="button" class="btn btn-svc" data-svc="smtp" disabled>SMTP</button>
+        <button type="button" class="btn btn-svc" data-svc="rdp" disabled>RDP</button>
+      </div>
+      <div class="row gap">
+        <button type="button" id="btnExportProbe" class="btn" disabled>导出探测 CSV</button>
+        <button type="button" id="btnClearProbe" class="btn" disabled>清空结果</button>
+      </div>
+      <div class="table-wrap probe-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>类型</th>
+              <th>IP</th>
+              <th>端口</th>
+              <th>备注</th>
+            </tr>
+          </thead>
+          <tbody id="probeTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel capture-only">
+      <h2>管理帧类型过滤</h2>
+      <div id="subtypeFilters" class="chips"></div>
+    </section>
+
+    <section class="panel verdict-wrap capture-only">
+      <h2>状态</h2>
+      <div id="verdict" class="verdict">等待抓包...</div>
+      <div id="statBar" class="stat-bar">尚无帧</div>
+    </section>
+
+    <section class="panel grow capture-only">
+      <h2>事件</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>类型</th>
+              <th>信道</th>
+              <th>源 MAC</th>
+              <th>目的 MAC</th>
+              <th>SSID</th>
+              <th>状态/原因</th>
+            </tr>
+          </thead>
+          <tbody id="frameTableBody"></tbody>
+        </table>
+      </div>
+      <pre id="frameDetail" class="detail">点击事件查看原始帧数据 (hex dump)</pre>
+    </section>
+
+    <section class="panel">
+      <h2>原始串口 / 手动 CLI</h2>
+      <div id="logView" class="log"></div>
+      <div class="row gap cli-row">
+        <input
+          id="cliInput"
+          type="text"
+          placeholder="例如 help / stopscan / channel -s 6"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+        />
+        <button type="button" id="btnSend" class="btn">发送</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

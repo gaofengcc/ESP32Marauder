@@ -24,19 +24,8 @@ def source_lines(path: Path) -> list[int]:
     baseline instead of being silently omitted.
     """
 
-    included_lines: list[int] = []
-    excluded = False
     with path.open(encoding="utf-8") as source:
-        for number, line in enumerate(source, start=1):
-            if "GCOVR_EXCL_START" in line:
-                excluded = True
-                continue
-            if "GCOVR_EXCL_STOP" in line:
-                excluded = False
-                continue
-            if line.strip() and not excluded and "GCOVR_EXCL_LINE" not in line:
-                included_lines.append(number)
-    return included_lines
+        return [number for number, line in enumerate(source, start=1) if line.strip()]
 
 
 def rate(covered: int, valid: int) -> str:
